@@ -11,11 +11,16 @@ export default defineConfig({
     {
       name: 'happytext-seed-api',
       configureServer(server) {
-        // 워크스페이스 내 묵향 폴더 및 로컬 텍스트 목록 자동 API 제공
+        // 워크스페이스 내 묵향 폴더 및 외부 묵향 폴더(Z:\my\5_text\묵향) 자동 API 제공
         server.middlewares.use('/api/seed-books', (req, res) => {
           try {
-            const mukhyangDir = path.resolve(__dirname, '묵향');
-            if (fs.existsSync(mukhyangDir)) {
+            const localMukhyang = path.resolve(__dirname, '묵향');
+            const extMukhyang = 'Z:\\my\\5_text\\묵향';
+            const mukhyangDir = fs.existsSync(localMukhyang)
+              ? localMukhyang
+              : (fs.existsSync(extMukhyang) ? extMukhyang : null);
+
+            if (mukhyangDir && fs.existsSync(mukhyangDir)) {
               const files = fs.readdirSync(mukhyangDir)
                 .filter(f => f.endsWith('.txt'))
                 .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
@@ -54,7 +59,15 @@ export default defineConfig({
           try {
             const decodedUrl = decodeURIComponent(req.url || '');
             const cleanPath = decodedUrl.replace(/^\//, '');
-            const targetPath = path.resolve(__dirname, cleanPath);
+            let targetPath = path.resolve(__dirname, cleanPath);
+
+            if (!fs.existsSync(targetPath) && cleanPath.startsWith('묵향/')) {
+              const relFile = cleanPath.replace(/^묵향\//, '');
+              const altPath = path.join('Z:\\my\\5_text\\묵향', relFile);
+              if (fs.existsSync(altPath)) {
+                targetPath = altPath;
+              }
+            }
 
             if (fs.existsSync(targetPath) && fs.statSync(targetPath).isFile()) {
               res.setHeader('Content-Type', 'application/octet-stream');

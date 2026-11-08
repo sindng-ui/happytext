@@ -1,4 +1,4 @@
-// CP949 / EUC-KR 및 UTF-8 자동 판별 디코더
+// UTF-8, UTF-16 (BE/LE), CP949 / EUC-KR 자동 판별 디코더
 
 export function isUtf8Bytes(bytes: Uint8Array): boolean {
   let i = 0;
@@ -40,17 +40,58 @@ export function isUtf8Bytes(bytes: Uint8Array): boolean {
 export function decodeText(buffer: ArrayBuffer | Uint8Array): string {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
 
-  // 1. UTF-8 검사
+  // 1. 유니코드 바이트 순서 표식 (BOM) 검사
+  if (bytes.length >= 2) {
+    if (bytes[0] === 0xFE && bytes[1] === 0xFF) {
+      try {
+        return new TextDecoder('utf-16be').decode(bytes.slice(2));
+      } catch {}
+    }
+    if (bytes[0] === 0xFF && bytes[1] === 0xFE) {
+      try {
+        return new TextDecoder('utf-16le').decode(bytes.slice(2));
+      } catch {}
+    }
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) {
+    try {
+      return new TextDecoder('utf-8').decode(bytes.slice(3));
+    } catch {}
+  }
+
+  // 2. BOM 없는 UTF-16 감지 (앞부분 바이트에 0x00 교차 출현 패턴)
+  if (bytes.length >= 4) {
+    let nullEven = 0;
+    let nullOdd = 0;
+    const sampleLen = Math.min(bytes.length, 256);
+    for (let i = 0; i < sampleLen; i++) {
+      if (bytes[i] === 0x00) {
+        if (i % 2 === 0) nullEven++;
+        else nullOdd++;
+      }
+    }
+    if (nullEven > 15 && nullOdd < 5) {
+      try {
+        return new TextDecoder('utf-16be').decode(bytes);
+      } catch {}
+    } else if (nullOdd > 15 && nullEven < 5) {
+      try {
+        return new TextDecoder('utf-16le').decode(bytes);
+      } catch {}
+    }
+  }
+
+  // 3. UTF-8 검사
   if (isUtf8Bytes(bytes)) {
     try {
       const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
       return utf8Decoder.decode(bytes);
     } catch {
-      // UTF-8 디코딩 실패 시 아래 euc-kr로 폴백
+      // UTF-8 디코딩 실패 시 euc-kr로 폴백
     }
   }
 
-  // 2. 한국어 인코딩 디코딩 (euc-kr / cp949)
+  // 4. 한국어 인코딩 디코딩 (euc-kr / cp949)
   try {
     const eucKrDecoder = new TextDecoder('euc-kr');
     return eucKrDecoder.decode(bytes);

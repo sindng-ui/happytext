@@ -67,32 +67,35 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     if (!isPaging || paragraphs.length === 0) return;
 
     const width = window.innerWidth;
-    // 상단/하단 여백 및 툴바 영역 고려한 가용 높이
-    const height = window.innerHeight - 70;
+    // 상하 여백(safe-area + padding 60px) 및 하단 쪽수 인디케이터(28px)를 감안한 정밀 가용 높이
+    const availableHeight = Math.max(200, window.innerHeight - 88);
+    const paraSpacing = settings.paragraphSpacing || 14;
     const fontFamilyCss =
       settings.fontFamily === 'serif' ? 'var(--font-serif)' : 'var(--font-sans)';
 
     const cacheKey = getPaginationCacheKey(
       volume.id,
       width,
-      height,
+      availableHeight,
       settings.fontSize,
-      settings.lineHeight
+      settings.lineHeight,
+      paraSpacing
     );
 
     const calculatedPages = paginateText(
       paragraphs,
       width,
-      height,
+      availableHeight,
       settings.fontSize,
       settings.lineHeight,
       settings.sidePadding,
       fontFamilyCss,
+      paraSpacing,
       cacheKey
     );
 
     setPages(calculatedPages);
-  }, [paragraphs, isPaging, volume.id, settings.fontSize, settings.lineHeight, settings.sidePadding, settings.fontFamily]);
+  }, [paragraphs, isPaging, volume.id, settings.fontSize, settings.lineHeight, settings.sidePadding, settings.fontFamily, settings.paragraphSpacing]);
 
   useEffect(() => {
     updatePagination();
