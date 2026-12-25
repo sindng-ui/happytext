@@ -32,6 +32,51 @@ export function useReader({
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const hasRestoredScrollRef = useRef(false);
+  const workerRef = useRef<Worker | null>(null);
+  const rafIdRef = useRef<number | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
+  const pendingSaveRef = useRef<{
+    book: Book;
+    volume: Volume;
+    scrollPercent: number;
+    approxIndex: number;
+    scrollOffset: number;
+  } | null>(null);
+
+  const flushPendingSave = useCallback(() => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const pending = pendingSaveRef.current;
+    if (!pending) return;
+    pendingSaveRef.current = null;
+
+    saveActiveSession({
+      bookId: pending.book.id,
+      volumeId: pending.volume.id,
+      bookTitle: pending.book.title,
+      volumeTitle: pending.volume.title,
+      paragraphIndex: pending.approxIndex,
+      scrollOffset: pending.scrollOffset,
+      progressPercent: pending.scrollPercent,
+      timestamp: Date.now()
+    });
+
+    db.updateVolumeProgress(
+      pending.volume.id,
+      pending.scrollPercent,
+      pending.approxIndex,
+      pending.scrollOffset
+    );
+    db.saveBook({
+      ...pending.book,
+      lastReadVolumeId: pending.volume.id,
+      lastReadVolumeTitle: pending.volume.title,
+      lastReadProgress: pending.scrollPercent,
+      lastReadAt: Date.now()
+    });
+  }, []);
 
   // 1. 본문 데이터 로드 (캐시 우선, 없으면 Worker 파싱)
   useEffect(() => {
@@ -58,14 +103,18 @@ export function useReader({
         if (!res.ok) throw new Error(`파일 로드 실패: ${res.statusText}`);
 
         const buffer = await res.arrayBuffer();
+        if (!isMounted) return;
+
         const worker = new Worker(new URL('../workers/textParser.worker.ts', import.meta.url), {
           type: 'module'
         });
+        workerRef.current = worker;
 
         worker.postMessage({ id: volume.id, buffer }, [buffer]);
         worker.onmessage = async (e) => {
           if (!isMounted) {
             worker.terminate();
+            if (workerRef.current === worker) workerRef.current = null;
             return;
           }
           if (e.data.success) {
@@ -86,6 +135,7 @@ export function useReader({
             setLoading(false);
           }
           worker.terminate();
+          if (workerRef.current === worker) workerRef.current = null;
         };
       } catch (err) {
         console.error('본문 로드 에러:', err);
@@ -97,6 +147,10 @@ export function useReader({
 
     return () => {
       isMounted = false;
+      if (workerRef.current) {
+        workerRef.current.terminate();
+        workerRef.current = null;
+      }
     };
   }, [volume.id, volume.filename]);
 
@@ -115,58 +169,79 @@ export function useReader({
     }
   }, [loading, paragraphs.length, volume.lastReadScrollOffset, initialScrollOffset, mode]);
 
-  // 3. 스크롤 이벤트 핸들러 및 세션 실시간 저장
+  // 3. 스크롤 이벤트 핸들러 및 세션 디바운스 저장
   const handleScroll = useCallback(() => {
     const el = containerRef.current;
     if (!el || paragraphs.length === 0) return;
 
-    let scrollPercent = 0;
-    let scrollOffset = 0;
-    let approxIndex = 0;
-
-    if (mode === 'paging') {
-      const maxScroll = Math.max(1, el.scrollWidth - el.clientWidth);
-      scrollOffset = el.scrollLeft;
-      scrollPercent = Math.min(100, Math.max(0, (scrollOffset / maxScroll) * 100));
-      approxIndex = Math.min(
-        paragraphs.length - 1,
-        Math.floor((scrollOffset / el.scrollWidth) * paragraphs.length)
-      );
-    } else {
-      const maxScroll = Math.max(1, el.scrollHeight - el.clientHeight);
-      scrollOffset = el.scrollTop;
-      scrollPercent = Math.min(100, Math.max(0, (scrollOffset / maxScroll) * 100));
-      approxIndex = Math.min(
-        paragraphs.length - 1,
-        Math.floor((scrollOffset / el.scrollHeight) * paragraphs.length)
-      );
+    if (rafIdRef.current !== null) {
+      window.cancelAnimationFrame(rafIdRef.current);
     }
 
-    setProgress(Math.round(scrollPercent * 10) / 10);
-    setCurrentParagraphIndex(approxIndex);
+    rafIdRef.current = window.requestAnimationFrame(() => {
+      rafIdRef.current = null;
+      const target = containerRef.current;
+      if (!target || paragraphs.length === 0) return;
 
-    // 프로세스 및 로컬 세션 실시간 기록
-    saveActiveSession({
-      bookId: book.id,
-      volumeId: volume.id,
-      bookTitle: book.title,
-      volumeTitle: volume.title,
-      paragraphIndex: approxIndex,
-      scrollOffset,
-      progressPercent: scrollPercent,
-      timestamp: Date.now()
-    });
+      let scrollPercent = 0;
+      let scrollOffset = 0;
+      let approxIndex = 0;
 
-    // DB 볼륨 진행률 비동기 업데이트
-    db.updateVolumeProgress(volume.id, scrollPercent, approxIndex, scrollOffset);
-    db.saveBook({
-      ...book,
-      lastReadVolumeId: volume.id,
-      lastReadVolumeTitle: volume.title,
-      lastReadProgress: scrollPercent,
-      lastReadAt: Date.now()
+      if (mode === 'paging') {
+        const maxScroll = Math.max(1, target.scrollWidth - target.clientWidth);
+        scrollOffset = target.scrollLeft;
+        scrollPercent = Math.min(100, Math.max(0, (scrollOffset / maxScroll) * 100));
+        approxIndex = Math.min(
+          paragraphs.length - 1,
+          Math.floor((scrollOffset / target.scrollWidth) * paragraphs.length)
+        );
+      } else {
+        const maxScroll = Math.max(1, target.scrollHeight - target.clientHeight);
+        scrollOffset = target.scrollTop;
+        scrollPercent = Math.min(100, Math.max(0, (scrollOffset / maxScroll) * 100));
+        approxIndex = Math.min(
+          paragraphs.length - 1,
+          Math.floor((scrollOffset / target.scrollHeight) * paragraphs.length)
+        );
+      }
+
+      const roundedProgress = Math.round(scrollPercent * 10) / 10;
+      setProgress((prev) => (prev === roundedProgress ? prev : roundedProgress));
+      setCurrentParagraphIndex((prev) => (prev === approxIndex ? prev : approxIndex));
+
+      pendingSaveRef.current = {
+        book,
+        volume,
+        scrollPercent,
+        approxIndex,
+        scrollOffset
+      };
+
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+      }
+      saveTimerRef.current = window.setTimeout(flushPendingSave, 400);
     });
-  }, [book, volume, paragraphs.length, mode]);
+  }, [book, volume, paragraphs.length, mode, flushPendingSave]);
+
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushPendingSave();
+      }
+    };
+    window.addEventListener('pagehide', flushPendingSave);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      if (rafIdRef.current !== null) {
+        window.cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
+      flushPendingSave();
+      window.removeEventListener('pagehide', flushPendingSave);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [flushPendingSave]);
 
   // 4. 특정 문단으로 즉시 점프
   const scrollToParagraph = useCallback((index: number) => {
