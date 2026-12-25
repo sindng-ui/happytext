@@ -15,9 +15,11 @@ export function getPaginationCacheKey(
   height: number,
   fontSize: number,
   lineHeight: number,
-  paragraphSpacing: number = 14
+  paragraphSpacing: number = 14,
+  sidePadding: number = 20,
+  fontFamily: string = ''
 ): string {
-  return `${volumeId}_${Math.round(width)}_${Math.round(height)}_${fontSize}_${lineHeight}_${paragraphSpacing}`;
+  return `${volumeId}_${Math.round(width)}_${Math.round(height)}_${fontSize}_${lineHeight}_${paragraphSpacing}_${sidePadding}_${fontFamily}`;
 }
 
 export function clearPaginationCache(): void {
@@ -112,6 +114,17 @@ export function paginateText(
   const pages: TextPage[] = [];
   let currentPageParas: string[] = [];
 
+  // 레이아웃 스래싱(강제 동기 리플로우) 최소화를 위한 보수적 높이 추정치
+  const linePx = fontSize * lineHeight;
+  const charsPerLine = Math.max(8, Math.floor(effectiveWidth / fontSize));
+  let estimatedHeight = 0;
+
+  const estimateParaHeight = (text: string): number => {
+    if (isChapterHeader(text)) return linePx * 2 + 50;
+    const lines = Math.max(1, Math.ceil((text.length + 2) / charsPerLine));
+    return lines * linePx + paragraphSpacing;
+  };
+
   const commitPage = () => {
     if (currentPageParas.length > 0) {
       pages.push({
@@ -120,6 +133,7 @@ export function paginateText(
       });
       currentPageParas = [];
       measureContainer.innerHTML = '';
+      estimatedHeight = 0;
     }
   };
 
@@ -127,6 +141,13 @@ export function paginateText(
     const para = paragraphs[i];
     const el = createMeasureElement(para, fontSize, paragraphSpacing);
     measureContainer.appendChild(el);
+    estimatedHeight += estimateParaHeight(para);
+
+    // 추정 높이가 가용 높이의 80% 미만이면 DOM offsetHeight 측정을 생략하여 리플로우 절감
+    if (estimatedHeight < availableHeight * 0.8) {
+      currentPageParas.push(para);
+      continue;
+    }
 
     if (measureContainer.offsetHeight <= availableHeight) {
       // 1. 현재 페이지에 충분히 들어감
@@ -134,6 +155,15 @@ export function paginateText(
     } else {
       // 2. 현재 페이지 높이를 초과함
       measureContainer.removeChild(el);
+
+      // 추정치로 인해 이전 단락에서 이미 초과했을 수 있으므로 실제 높이 재확인 후 보정
+      while (currentPageParas.length > 0 && measureContainer.offsetHeight > availableHeight) {
+        currentPageParas.pop();
+        if (measureContainer.lastElementChild) {
+          measureContainer.removeChild(measureContainer.lastElementChild);
+        }
+        i--;
+      }
 
       // 이미 페이지에 단락이 있다면 먼저 페이지 확정
       if (currentPageParas.length > 0) {
@@ -144,6 +174,7 @@ export function paginateText(
       measureContainer.appendChild(el);
       if (measureContainer.offsetHeight <= availableHeight) {
         currentPageParas.push(para);
+        estimatedHeight = estimateParaHeight(para);
       } else {
         // 3. 빈 페이지 하나조차 초과할 정도로 거대한 단락인 경우:
         // 문장 단위로 쪼개어 여러 페이지에 걸쳐 완벽하게 분할 (0% 누락)

@@ -57,7 +57,7 @@ src/App.tsx (최상위 라우터 및 활성 세션 자동 복원)
 
 | 모듈 경로 | 역할 및 주요 함수/인터페이스 | 코드 라인 수 |
 | :--- | :--- | :--- |
-| `src/utils/paginator.ts` | 루프 기반 다중 페이지 완벽 분할 엔진, DOM 오프스크린 측정 오차 0px, safeHeight 반영 (`paginateText`) | 196 줄 |
+| `src/utils/paginator.ts` | 루프 기반 다중 페이지 완벽 분할 엔진, DOM 오프스크린 측정 오차 0px, 추정치 기반 리플로우 최소화, safeHeight 반영 (`paginateText`) | 280 줄 |
 | `src/utils/textReflow.ts` | 고정폭 하드랩 자동 병합, 스마트 문맥 개행 및 읽기 편한 문단 분할 알고리즘 (`reflowText`) | 173 줄 |
 | `src/services/encoding.ts` | UTF-16 BE/LE, UTF-8, CP949/EUC-KR 자동 판별 및 디코딩 (`decodeText`) | 88 줄 |
 | `src/hooks/useTTS.ts` | 안드로이드 내장 무료 TTS 하이브리드 제어 훅 (`Capacitor Text-To-Speech` 네이티브 엔진 + Web Speech API fallback) | 388 줄 |
