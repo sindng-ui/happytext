@@ -79,7 +79,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       availableHeight,
       settings.fontSize,
       settings.lineHeight,
-      paraSpacing
+      paraSpacing,
+      settings.sidePadding,
+      settings.fontFamily
     );
 
     const calculatedPages = paginateText(
@@ -99,9 +101,18 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
   useEffect(() => {
     updatePagination();
-    const handleResize = () => updatePagination();
+    let resizeTimer: ReturnType<typeof setTimeout> | null = null;
+    const handleResize = () => {
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        updatePagination();
+      }, 150);
+    };
     window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+    return () => {
+      if (resizeTimer) clearTimeout(resizeTimer);
+      window.removeEventListener('resize', handleResize);
+    };
   }, [updatePagination]);
 
   const totalPages = pages.length;

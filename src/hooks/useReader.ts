@@ -32,6 +32,55 @@ export function useReader({
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const hasRestoredScrollRef = useRef(false);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSaveRef = useRef<{
+    book: Book;
+    volume: Volume;
+    scrollPercent: number;
+    approxIndex: number;
+    scrollOffset: number;
+  } | null>(null);
+
+  const flushPendingSave = useCallback(() => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const pending = pendingSaveRef.current;
+    if (!pending) return;
+    pendingSaveRef.current = null;
+
+    saveActiveSession({
+      bookId: pending.book.id,
+      volumeId: pending.volume.id,
+      bookTitle: pending.book.title,
+      volumeTitle: pending.volume.title,
+      paragraphIndex: pending.approxIndex,
+      scrollOffset: pending.scrollOffset,
+      progressPercent: pending.scrollPercent,
+      timestamp: Date.now()
+    });
+
+    db.updateVolumeProgress(
+      pending.volume.id,
+      pending.scrollPercent,
+      pending.approxIndex,
+      pending.scrollOffset
+    );
+    db.saveBook({
+      ...pending.book,
+      lastReadVolumeId: pending.volume.id,
+      lastReadVolumeTitle: pending.volume.title,
+      lastReadProgress: pending.scrollPercent,
+      lastReadAt: Date.now()
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      flushPendingSave();
+    };
+  }, [volume.id, flushPendingSave]);
 
   // 1. 본문 데이터 로드 (캐시 우선, 없으면 Worker 파싱)
   useEffect(() => {
@@ -145,28 +194,22 @@ export function useReader({
     setProgress(Math.round(scrollPercent * 10) / 10);
     setCurrentParagraphIndex(approxIndex);
 
-    // 프로세스 및 로컬 세션 실시간 기록
-    saveActiveSession({
-      bookId: book.id,
-      volumeId: volume.id,
-      bookTitle: book.title,
-      volumeTitle: volume.title,
-      paragraphIndex: approxIndex,
-      scrollOffset,
-      progressPercent: scrollPercent,
-      timestamp: Date.now()
-    });
+    // 프로세스/로컬 세션 및 DB 볼륨 진행률은 400ms 디바운스로 저장 (스크롤 중 I/O 폭주 방지)
+    pendingSaveRef.current = {
+      book,
+      volume,
+      scrollPercent,
+      approxIndex,
+      scrollOffset
+    };
 
-    // DB 볼륨 진행률 비동기 업데이트
-    db.updateVolumeProgress(volume.id, scrollPercent, approxIndex, scrollOffset);
-    db.saveBook({
-      ...book,
-      lastReadVolumeId: volume.id,
-      lastReadVolumeTitle: volume.title,
-      lastReadProgress: scrollPercent,
-      lastReadAt: Date.now()
-    });
-  }, [book, volume, paragraphs.length, mode]);
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+    }
+    saveTimerRef.current = setTimeout(() => {
+      flushPendingSave();
+    }, 400);
+  }, [book, volume, paragraphs.length, mode, flushPendingSave]);
 
   // 4. 특정 문단으로 즉시 점프
   const scrollToParagraph = useCallback((index: number) => {
