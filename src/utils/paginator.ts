@@ -7,6 +7,7 @@ export interface TextPage {
   paragraphs: string[];
 }
 
+const MAX_PAGINATION_CACHE_SIZE = 10;
 const paginationCache = new Map<string, TextPage[]>();
 
 export function getPaginationCacheKey(
@@ -15,9 +16,11 @@ export function getPaginationCacheKey(
   height: number,
   fontSize: number,
   lineHeight: number,
-  paragraphSpacing: number = 14
+  paragraphSpacing: number = 14,
+  sidePadding: number = 20,
+  fontFamily: string = 'sans'
 ): string {
-  return `${volumeId}_${Math.round(width)}_${Math.round(height)}_${fontSize}_${lineHeight}_${paragraphSpacing}`;
+  return `${volumeId}_${Math.round(width)}_${Math.round(height)}_${fontSize}_${lineHeight}_${paragraphSpacing}_${sidePadding}_${fontFamily}`;
 }
 
 export function clearPaginationCache(): void {
@@ -85,7 +88,11 @@ export function paginateText(
   }
 
   if (cacheKey && paginationCache.has(cacheKey)) {
-    return paginationCache.get(cacheKey)!;
+    const cached = paginationCache.get(cacheKey)!;
+    // LRU: 최근 사용된 항목을 맨 뒤로 이동
+    paginationCache.delete(cacheKey);
+    paginationCache.set(cacheKey, cached);
+    return cached;
   }
 
   // ReaderContent.tsx의 maxWidth (680px)와 실제 패딩을 일치시킴
@@ -237,10 +244,10 @@ export function paginateText(
 
   const finalPages = pages.length > 0 ? pages : [{ pageIndex: 0, paragraphs: [] }];
   if (cacheKey) {
-    // 캐시 크기 관리 (최대 50개 키 유지)
-    if (paginationCache.size > 50) {
-      const firstKey = paginationCache.keys().next().value;
-      if (firstKey) paginationCache.delete(firstKey);
+    // LRU 캐시 크기 관리 (최대 10개 키 유지)
+    if (paginationCache.size >= MAX_PAGINATION_CACHE_SIZE) {
+      const oldestKey = paginationCache.keys().next().value;
+      if (oldestKey) paginationCache.delete(oldestKey);
     }
     paginationCache.set(cacheKey, finalPages);
   }
