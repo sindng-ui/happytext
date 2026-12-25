@@ -1,6 +1,67 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, memo } from 'react';
 import { ReaderSettings } from '../../types/book';
 import { isChapterHeader, isDialogue } from '../../utils/textReflow';
+
+interface ParagraphItemProps {
+  para: string;
+  index: number;
+  fontSize: number;
+  paragraphSpacing: number;
+  isTtsActive: boolean;
+  useContentVisibility: boolean;
+}
+
+const ParagraphItem = memo<ParagraphItemProps>(
+  ({ para, index, fontSize, paragraphSpacing, isTtsActive, useContentVisibility }) => {
+    const isChap = isChapterHeader(para);
+    const isDial = isDialogue(para);
+    const visibilityStyle: React.CSSProperties = useContentVisibility
+      ? { contentVisibility: 'auto', containIntrinsicSize: 'auto 48px' }
+      : {};
+
+    if (isChap) {
+      return (
+        <div
+          data-p-index={index}
+          style={{
+            fontSize: `${Math.round(fontSize * 1.25)}px`,
+            fontWeight: 700,
+            color: 'var(--accent)',
+            margin: '32px 0 18px',
+            textAlign: 'center',
+            padding: '10px 0',
+            borderTop: '1px solid var(--border-color)',
+            borderBottom: '1px solid var(--border-color)',
+            backgroundColor: isTtsActive ? 'var(--accent-soft)' : 'transparent',
+            letterSpacing: '0.04em',
+            ...visibilityStyle
+          }}
+        >
+          {para}
+        </div>
+      );
+    }
+
+    return (
+      <p
+        data-p-index={index}
+        style={{
+          marginBottom: `${paragraphSpacing}px`,
+          textIndent: isDial ? '0' : '1em',
+          opacity: isTtsActive ? 1 : 0.96,
+          backgroundColor: isTtsActive ? 'var(--accent-soft)' : 'transparent',
+          borderLeft: isTtsActive ? '3px solid var(--accent)' : 'none',
+          paddingLeft: isTtsActive ? '8px' : '0',
+          borderRadius: isTtsActive ? '4px' : '0',
+          ...visibilityStyle
+        }}
+      >
+        {para}
+      </p>
+    );
+  }
+);
+ParagraphItem.displayName = 'ParagraphItem';
 
 interface ReaderContentProps {
   paragraphs: string[];
@@ -221,52 +282,17 @@ export const ReaderContent: React.FC<ReaderContentProps> = ({
           boxSizing: 'border-box'
         }}
       >
-        {displayParagraphs.map((para, idx) => {
-          const isChap = isChapterHeader(para);
-          const isDial = isDialogue(para);
-          const isTtsActive = isTtsPlaying && activeTtsParagraphIndex === idx;
-
-          if (isChap) {
-            return (
-              <div
-                key={idx}
-                data-p-index={idx}
-                style={{
-                  fontSize: `${Math.round(settings.fontSize * 1.25)}px`,
-                  fontWeight: 700,
-                  color: 'var(--accent)',
-                  margin: '32px 0 18px',
-                  textAlign: 'center',
-                  padding: '10px 0',
-                  borderTop: '1px solid var(--border-color)',
-                  borderBottom: '1px solid var(--border-color)',
-                  backgroundColor: isTtsActive ? 'var(--accent-soft)' : 'transparent',
-                  letterSpacing: '0.04em'
-                }}
-              >
-                {para}
-              </div>
-            );
-          }
-
-          return (
-            <p
-              key={idx}
-              data-p-index={idx}
-              style={{
-                marginBottom: `${settings.paragraphSpacing}px`,
-                textIndent: isDial ? '0' : '1em',
-                opacity: isTtsActive ? 1 : 0.96,
-                backgroundColor: isTtsActive ? 'var(--accent-soft)' : 'transparent',
-                borderLeft: isTtsActive ? '3px solid var(--accent)' : 'none',
-                paddingLeft: isTtsActive ? '8px' : '0',
-                borderRadius: isTtsActive ? '4px' : '0'
-              }}
-            >
-              {para}
-            </p>
-          );
-        })}
+        {displayParagraphs.map((para, idx) => (
+          <ParagraphItem
+            key={idx}
+            para={para}
+            index={idx}
+            fontSize={settings.fontSize}
+            paragraphSpacing={settings.paragraphSpacing}
+            isTtsActive={isTtsPlaying && activeTtsParagraphIndex === idx}
+            useContentVisibility={!isPaging}
+          />
+        ))}
       </div>
 
       {/* 페이징 모드 하단 우측 쪽수 미니멀 인디케이터 (예: 12 / 85쪽) */}

@@ -15,9 +15,11 @@ export function getPaginationCacheKey(
   height: number,
   fontSize: number,
   lineHeight: number,
-  paragraphSpacing: number = 14
+  paragraphSpacing: number = 14,
+  sidePadding: number = 20,
+  fontFamily: string = 'sans'
 ): string {
-  return `${volumeId}_${Math.round(width)}_${Math.round(height)}_${fontSize}_${lineHeight}_${paragraphSpacing}`;
+  return `${volumeId}_${Math.round(width)}_${Math.round(height)}_${fontSize}_${lineHeight}_${paragraphSpacing}_${sidePadding}_${fontFamily}`;
 }
 
 export function clearPaginationCache(): void {
@@ -85,7 +87,11 @@ export function paginateText(
   }
 
   if (cacheKey && paginationCache.has(cacheKey)) {
-    return paginationCache.get(cacheKey)!;
+    const cached = paginationCache.get(cacheKey)!;
+    // LRU 갱신
+    paginationCache.delete(cacheKey);
+    paginationCache.set(cacheKey, cached);
+    return cached;
   }
 
   // ReaderContent.tsx의 maxWidth (680px)와 실제 패딩을 일치시킴
