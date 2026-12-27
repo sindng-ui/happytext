@@ -88,6 +88,11 @@ src/App.tsx (최상위 라우터 및 활성 세션 자동 복원)
 ---
 
 ## 4. 변경 이력
+- **2026-12-27 성능 최적화 (`성능` 브랜치)**:
+  - `paginator.ts`: `DocumentFragment` 배치 측정(Forced Reflow 최소화), LRU 캐시(최대 10개) 및 `sidePadding`/`fontFamily` 캐시 키 보완
+  - `ReaderView.tsx` / `ReaderContent.tsx`: `resize` 150ms 디바운스, `React.memo` 적용, `ChapterDrawer`/`SettingsModal` `React.lazy` 지연 로딩
+  - `useReader.ts`: 스크롤 모드 `handleScroll` `requestAnimationFrame` 쓰로틀링 적용
+  - `LibraryView.tsx`: `VolumeListModal`, `BookEditModal`, `ConfirmDialog` `React.lazy` 지연 로딩
 - **2026-11-08 v2.4.0 (페이지 대량 스킵 원천 박멸 & 스마트 개행/가독성 대폭 강화)**:
   - **다중 페이지 연속 루프 분할 엔진 탑재 (`paginator.ts`)**:
     - 기존에는 거대 단락 발생 시 첫 1페이지만 분할하고 남은 수천 자를 다음 1페이지에 통째로 넣어 화면 아래로 잘려나가던 문제를 **루프 기반 다중 페이지 분할 알고리즘**으로 개편하여 잔여 텍스트가 0이 될 때까지 완벽 분할

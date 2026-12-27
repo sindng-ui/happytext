@@ -1,11 +1,18 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { Book, Volume, ActiveSession } from '../../types/book';
 import { BookCard } from './BookCard';
-import { BookEditModal } from './BookEditModal';
-import { VolumeListModal } from './VolumeListModal';
-import { ConfirmDialog } from '../common/ConfirmDialog';
 import { Plus, BookOpen, Sparkles, Play, Download, Smartphone, RefreshCw } from 'lucide-react';
 import { APP_VERSION, forceUpdateApp } from '../../utils/cacheManager';
+
+const BookEditModal = lazy(() =>
+  import('./BookEditModal').then((m) => ({ default: m.BookEditModal }))
+);
+const VolumeListModal = lazy(() =>
+  import('./VolumeListModal').then((m) => ({ default: m.VolumeListModal }))
+);
+const ConfirmDialog = lazy(() =>
+  import('../common/ConfirmDialog').then((m) => ({ default: m.ConfirmDialog }))
+);
 
 interface LibraryViewProps {
   books: Book[];
@@ -338,49 +345,59 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       </main>
 
       {/* 권별 목록 모달 */}
-      {selectedBook && (
-        <VolumeListModal
-          book={selectedBook}
-          volumes={volumes}
-          loading={loadingVolumes}
-          cachingProgress={cachingProgress}
-          onClose={() => onSelectBook(null)}
-          onSelectVolume={(vol) => onSelectVolume(selectedBook, vol)}
-          onCacheAllOffline={onCacheAllOffline}
-        />
-      )}
+      <Suspense fallback={null}>
+        {selectedBook && (
+          <VolumeListModal
+            book={selectedBook}
+            volumes={volumes}
+            loading={loadingVolumes}
+            cachingProgress={cachingProgress}
+            onClose={() => onSelectBook(null)}
+            onSelectVolume={(vol) => onSelectVolume(selectedBook, vol)}
+            onCacheAllOffline={onCacheAllOffline}
+          />
+        )}
+      </Suspense>
 
       {/* 작품 추가 / 이름 수정 모달 */}
-      <BookEditModal
-        isOpen={isAddModalOpen}
-        bookToEdit={editingBook}
-        onClose={() => {
-          setIsAddModalOpen(false);
-          setEditingBook(null);
-        }}
-        onSaveNew={async (title, files) => {
-          await onAddNewBook(title, files);
-        }}
-        onSaveEdit={async (bookId, newTitle) => {
-          await onUpdateBookTitle(bookId, newTitle);
-        }}
-      />
+      <Suspense fallback={null}>
+        {isAddModalOpen && (
+          <BookEditModal
+            isOpen={isAddModalOpen}
+            bookToEdit={editingBook}
+            onClose={() => {
+              setIsAddModalOpen(false);
+              setEditingBook(null);
+            }}
+            onSaveNew={async (title, files) => {
+              await onAddNewBook(title, files);
+            }}
+            onSaveEdit={async (bookId, newTitle) => {
+              await onUpdateBookTitle(bookId, newTitle);
+            }}
+          />
+        )}
+      </Suspense>
 
       {/* 작품 삭제 확인 다이얼로그 */}
-      <ConfirmDialog
-        isOpen={!!deletingBook}
-        title="작품 삭제"
-        message={`'${deletingBook?.title}' 작품과 포함된 모든 권 데이터를 서재에서 삭제하시겠습니까?`}
-        confirmText="삭제하기"
-        isDanger={true}
-        onConfirm={async () => {
-          if (deletingBook) {
-            await onRemoveBook(deletingBook.id);
-            setDeletingBook(null);
-          }
-        }}
-        onCancel={() => setDeletingBook(null)}
-      />
+      <Suspense fallback={null}>
+        {!!deletingBook && (
+          <ConfirmDialog
+            isOpen={!!deletingBook}
+            title="작품 삭제"
+            message={`'${deletingBook?.title}' 작품과 포함된 모든 권 데이터를 서재에서 삭제하시겠습니까?`}
+            confirmText="삭제하기"
+            isDanger={true}
+            onConfirm={async () => {
+              if (deletingBook) {
+                await onRemoveBook(deletingBook.id);
+                setDeletingBook(null);
+              }
+            }}
+            onCancel={() => setDeletingBook(null)}
+          />
+        )}
+      </Suspense>
     </div>
   );
 };

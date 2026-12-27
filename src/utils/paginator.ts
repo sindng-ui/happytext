@@ -9,15 +9,19 @@ export interface TextPage {
 
 const paginationCache = new Map<string, TextPage[]>();
 
+const MAX_CACHE_ENTRIES = 10;
+
 export function getPaginationCacheKey(
   volumeId: string,
   width: number,
   height: number,
   fontSize: number,
   lineHeight: number,
-  paragraphSpacing: number = 14
+  paragraphSpacing: number = 14,
+  sidePadding: number = 20,
+  fontFamily: string = 'sans'
 ): string {
-  return `${volumeId}_${Math.round(width)}_${Math.round(height)}_${fontSize}_${lineHeight}_${paragraphSpacing}`;
+  return `${volumeId}_${Math.round(width)}_${Math.round(height)}_${fontSize}_${lineHeight}_${paragraphSpacing}_${sidePadding}_${fontFamily}`;
 }
 
 export function clearPaginationCache(): void {
@@ -85,7 +89,11 @@ export function paginateText(
   }
 
   if (cacheKey && paginationCache.has(cacheKey)) {
-    return paginationCache.get(cacheKey)!;
+    const cached = paginationCache.get(cacheKey)!;
+    // LRU: 최근 사용 항목을 맨 뒤로 이동
+    paginationCache.delete(cacheKey);
+    paginationCache.set(cacheKey, cached);
+    return cached;
   }
 
   // ReaderContent.tsx의 maxWidth (680px)와 실제 패딩을 일치시킴
@@ -123,8 +131,36 @@ export function paginateText(
     }
   };
 
-  for (let i = 0; i < paragraphs.length; i++) {
+  const BATCH_SIZE = 5;
+  let i = 0;
+  while (i < paragraphs.length) {
+    // 배치 측정: 여러 문단을 DocumentFragment로 한 번에 추가해 Forced Reflow 횟수 감소
+    if (i + BATCH_SIZE <= paragraphs.length) {
+      const frag = document.createDocumentFragment();
+      const batchEls: HTMLElement[] = [];
+      for (let b = 0; b < BATCH_SIZE; b++) {
+        const el = createMeasureElement(paragraphs[i + b], fontSize, paragraphSpacing);
+        batchEls.push(el);
+        frag.appendChild(el);
+      }
+      measureContainer.appendChild(frag);
+
+      if (measureContainer.offsetHeight <= availableHeight) {
+        for (let b = 0; b < BATCH_SIZE; b++) {
+          currentPageParas.push(paragraphs[i + b]);
+        }
+        i += BATCH_SIZE;
+        continue;
+      }
+
+      // 배치 초과 시 롤백 후 개별 문단 정밀 측정으로 폴백
+      for (let b = 0; b < BATCH_SIZE; b++) {
+        measureContainer.removeChild(batchEls[b]);
+      }
+    }
+
     const para = paragraphs[i];
+    i++;
     const el = createMeasureElement(para, fontSize, paragraphSpacing);
     measureContainer.appendChild(el);
 
@@ -237,8 +273,8 @@ export function paginateText(
 
   const finalPages = pages.length > 0 ? pages : [{ pageIndex: 0, paragraphs: [] }];
   if (cacheKey) {
-    // 캐시 크기 관리 (최대 50개 키 유지)
-    if (paginationCache.size > 50) {
+    // LRU 캐시 크기 관리
+    if (paginationCache.size >= MAX_CACHE_ENTRIES) {
       const firstKey = paginationCache.keys().next().value;
       if (firstKey) paginationCache.delete(firstKey);
     }

@@ -18,7 +18,7 @@ interface ReaderContentProps {
   onToggleToolbar: () => void;
 }
 
-export const ReaderContent: React.FC<ReaderContentProps> = ({
+export const ReaderContent: React.FC<ReaderContentProps> = React.memo(({
   paragraphs,
   pageParagraphs,
   currentPage,
@@ -294,4 +294,4 @@ export const ReaderContent: React.FC<ReaderContentProps> = ({
       )}
     </div>
   );
-};
+});
