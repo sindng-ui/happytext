@@ -1,12 +1,17 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, lazy, Suspense } from 'react';
 import { Book, Volume, ReaderSettings } from '../../types/book';
 import { useReader } from '../../hooks/useReader';
 import { useTTS } from '../../hooks/useTTS';
 import { ReaderContent } from './ReaderContent';
 import { ReaderToolbar } from './ReaderToolbar';
-import { ChapterDrawer } from './ChapterDrawer';
-import { SettingsModal } from './SettingsModal';
 import { paginateText, getPaginationCacheKey, TextPage } from '../../utils/paginator';
+
+const ChapterDrawer = lazy(() =>
+  import('./ChapterDrawer').then((m) => ({ default: m.ChapterDrawer }))
+);
+const SettingsModal = lazy(() =>
+  import('./SettingsModal').then((m) => ({ default: m.SettingsModal }))
+);
 import { saveActiveSession } from '../../services/sessionStore';
 import * as db from '../../services/db';
 
@@ -79,7 +84,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       availableHeight,
       settings.fontSize,
       settings.lineHeight,
-      paraSpacing
+      paraSpacing,
+      settings.sidePadding,
+      settings.fontFamily
     );
 
     const calculatedPages = paginateText(
@@ -99,10 +106,23 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
   useEffect(() => {
     updatePagination();
-    const handleResize = () => updatePagination();
+    let resizeTimer: ReturnType<typeof setTimeout> | null = null;
+    const handleResize = () => {
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        updatePagination();
+      }, 150);
+    };
     window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      if (resizeTimer) clearTimeout(resizeTimer);
+    };
   }, [updatePagination]);
+
+  const handleToggleToolbar = useCallback(() => {
+    setToolbarVisible((prev) => !prev);
+  }, []);
 
   const totalPages = pages.length;
 
@@ -239,7 +259,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         onScroll={handleScroll}
         onNextPage={handleNextPage}
         onPrevPage={handlePrevPage}
-        onToggleToolbar={() => setToolbarVisible((prev) => !prev)}
+        onToggleToolbar={handleToggleToolbar}
       />
 
       {/* 상/하단 툴바 (상단 30% 터치 시 토글 + TTS 재생/일시정지 버튼 포함) */}
@@ -261,21 +281,29 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       />
 
       {/* 목차(TOC) 서랍 */}
-      <ChapterDrawer
-        isOpen={chapterDrawerOpen}
-        chapters={chapters}
-        currentParagraphIndex={currentParagraphIndex}
-        onClose={() => setChapterDrawerOpen(false)}
-        onSelectChapter={handleSelectChapter}
-      />
+      <Suspense fallback={null}>
+        {chapterDrawerOpen && (
+          <ChapterDrawer
+            isOpen={chapterDrawerOpen}
+            chapters={chapters}
+            currentParagraphIndex={currentParagraphIndex}
+            onClose={() => setChapterDrawerOpen(false)}
+            onSelectChapter={handleSelectChapter}
+          />
+        )}
+      </Suspense>
 
       {/* 뷰어 환경설정 모달 */}
-      <SettingsModal
-        isOpen={settingsOpen}
-        settings={settings}
-        onClose={() => setSettingsOpen(false)}
-        onUpdateSettings={onUpdateSettings}
-      />
+      <Suspense fallback={null}>
+        {settingsOpen && (
+          <SettingsModal
+            isOpen={settingsOpen}
+            settings={settings}
+            onClose={() => setSettingsOpen(false)}
+            onUpdateSettings={onUpdateSettings}
+          />
+        )}
+      </Suspense>
     </div>
   );
 };

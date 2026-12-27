@@ -32,6 +32,15 @@ export function useReader({
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const hasRestoredScrollRef = useRef(false);
+  const scrollRafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+      }
+    };
+  }, []);
 
   // 1. 본문 데이터 로드 (캐시 우선, 없으면 Worker 파싱)
   useEffect(() => {
@@ -115,56 +124,61 @@ export function useReader({
     }
   }, [loading, paragraphs.length, volume.lastReadScrollOffset, initialScrollOffset, mode]);
 
-  // 3. 스크롤 이벤트 핸들러 및 세션 실시간 저장
+  // 3. 스크롤 이벤트 핸들러 및 세션 실시간 저장 (rAF 쓰로틀링)
   const handleScroll = useCallback(() => {
-    const el = containerRef.current;
-    if (!el || paragraphs.length === 0) return;
+    if (scrollRafRef.current !== null) return;
 
-    let scrollPercent = 0;
-    let scrollOffset = 0;
-    let approxIndex = 0;
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      const el = containerRef.current;
+      if (!el || paragraphs.length === 0) return;
 
-    if (mode === 'paging') {
-      const maxScroll = Math.max(1, el.scrollWidth - el.clientWidth);
-      scrollOffset = el.scrollLeft;
-      scrollPercent = Math.min(100, Math.max(0, (scrollOffset / maxScroll) * 100));
-      approxIndex = Math.min(
-        paragraphs.length - 1,
-        Math.floor((scrollOffset / el.scrollWidth) * paragraphs.length)
-      );
-    } else {
-      const maxScroll = Math.max(1, el.scrollHeight - el.clientHeight);
-      scrollOffset = el.scrollTop;
-      scrollPercent = Math.min(100, Math.max(0, (scrollOffset / maxScroll) * 100));
-      approxIndex = Math.min(
-        paragraphs.length - 1,
-        Math.floor((scrollOffset / el.scrollHeight) * paragraphs.length)
-      );
-    }
+      let scrollPercent = 0;
+      let scrollOffset = 0;
+      let approxIndex = 0;
 
-    setProgress(Math.round(scrollPercent * 10) / 10);
-    setCurrentParagraphIndex(approxIndex);
+      if (mode === 'paging') {
+        const maxScroll = Math.max(1, el.scrollWidth - el.clientWidth);
+        scrollOffset = el.scrollLeft;
+        scrollPercent = Math.min(100, Math.max(0, (scrollOffset / maxScroll) * 100));
+        approxIndex = Math.min(
+          paragraphs.length - 1,
+          Math.floor((scrollOffset / el.scrollWidth) * paragraphs.length)
+        );
+      } else {
+        const maxScroll = Math.max(1, el.scrollHeight - el.clientHeight);
+        scrollOffset = el.scrollTop;
+        scrollPercent = Math.min(100, Math.max(0, (scrollOffset / maxScroll) * 100));
+        approxIndex = Math.min(
+          paragraphs.length - 1,
+          Math.floor((scrollOffset / el.scrollHeight) * paragraphs.length)
+        );
+      }
 
-    // 프로세스 및 로컬 세션 실시간 기록
-    saveActiveSession({
-      bookId: book.id,
-      volumeId: volume.id,
-      bookTitle: book.title,
-      volumeTitle: volume.title,
-      paragraphIndex: approxIndex,
-      scrollOffset,
-      progressPercent: scrollPercent,
-      timestamp: Date.now()
-    });
+      setProgress(Math.round(scrollPercent * 10) / 10);
+      setCurrentParagraphIndex(approxIndex);
 
-    // DB 볼륨 진행률 비동기 업데이트
-    db.updateVolumeProgress(volume.id, scrollPercent, approxIndex, scrollOffset);
-    db.saveBook({
-      ...book,
-      lastReadVolumeId: volume.id,
-      lastReadVolumeTitle: volume.title,
-      lastReadProgress: scrollPercent,
-      lastReadAt: Date.now()
+      // 프로세스 및 로컬 세션 실시간 기록
+      saveActiveSession({
+        bookId: book.id,
+        volumeId: volume.id,
+        bookTitle: book.title,
+        volumeTitle: volume.title,
+        paragraphIndex: approxIndex,
+        scrollOffset,
+        progressPercent: scrollPercent,
+        timestamp: Date.now()
+      });
+
+      // DB 볼륨 진행률 비동기 업데이트
+      db.updateVolumeProgress(volume.id, scrollPercent, approxIndex, scrollOffset);
+      db.saveBook({
+        ...book,
+        lastReadVolumeId: volume.id,
+        lastReadVolumeTitle: volume.title,
+        lastReadProgress: scrollPercent,
+        lastReadAt: Date.now()
+      });
     });
   }, [book, volume, paragraphs.length, mode]);
 
